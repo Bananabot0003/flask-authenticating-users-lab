@@ -36,17 +36,64 @@ class IndexArticle(Resource):
 class ShowArticle(Resource):
 
     def get(self, id):
-        session['page_views'] = 0 if not session.get('page_views') else session.get('page_views')
-        session['page_views'] += 1
+        if not session.get('user_id'):
+            session['page_views'] = (session.get('page_views') or 0) + 1
 
-        if session['page_views'] <= 3:
+            if session['page_views'] > 3:
+                return {
+                    'error': 'Maximum pageview limit reached',
+                    'message': 'Maximum pageview limit reached'
+                }, 401
 
-            article = Article.query.filter(Article.id == id).first()
-            article_json = ArticlesSchema.dump(article)
+        article = db.session.get(Article, id)
 
-            return make_response(article_json, 200)
+        if article is None:
+            return {'error': 'Article not found'}, 404
 
-        return {'message': 'Maximum pageview limit reached'}, 401
+        return ArticlesSchema().dump(article), 200
+
+
+class Login(Resource):
+
+    def post(self):
+        data = request.get_json(silent=True) or {}
+        username = data.get('username')
+
+        user = User.query.filter_by(username=username).first()
+
+        if user is None:
+            return {'message': 'Invalid username'}, 401
+
+        session['user_id'] = user.id
+
+        return UserSchema().dump(user), 200
+
+
+class Logout(Resource):
+
+    def delete(self):
+        session.pop('user_id', None)
+
+        return {}, 204
+
+
+class CheckSession(Resource):
+
+    def get(self):
+        user_id = session.get('user_id')
+
+        if user_id is not None:
+            user = db.session.get(User, user_id)
+
+            if user is not None:
+                return UserSchema().dump(user), 200
+
+        return {}, 401
+
+
+api.add_resource(Login, '/login')
+api.add_resource(Logout, '/logout')
+api.add_resource(CheckSession, '/check_session')
 
 api.add_resource(ClearSession, '/clear')
 api.add_resource(IndexArticle, '/articles')
